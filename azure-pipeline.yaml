@@ -4,51 +4,69 @@ trigger:
       - main
       - feature/*
 
-stages:
+pool:
+  vmImage: 'ubuntu-latest'
 
-- stage: Clone
-  displayName: "Clone Source Code"
+stages:
+- stage: CI
+  displayName: "CI Pipeline"
   jobs:
+
+    # ---------------------------------------------------------
+    # Job 1: Clone Repo
+    # ---------------------------------------------------------
     - job: CloneJob
-      displayName: "Checkout Repo"
-      pool:
-        vmImage: "ubuntu-latest"
+      displayName: "Clone Source Code"
       steps:
         - checkout: self
           clean: true
-- stage: BuildImage
-  displayName: "Build Docker Image"
-  dependsOn: Clone
-  jobs:
+
+    # ---------------------------------------------------------
+    # Job 2: Build Docker Image (runs after CloneJob)
+    # ---------------------------------------------------------
     - job: BuildJob
       displayName: "Build Docker Image"
-      pool:
-        vmImage: "ubuntu-latest"
+      dependsOn: CloneJob
       variables:
-        imageName: "myapp"                 # Change to your app name
-        tag: "$(Build.BuildId)"            # Auto tag by build ID
+        imageName: "myapp"
+        tag: "$(Build.BuildId)"
       steps:
         - checkout: self
-
         - script: |
-            echo "Building Docker Image..."
+            echo "Building Docker image..."
             docker build -t $(imageName):$(tag) .
           displayName: "Docker Build"
 
-- stage: LoginDockerHub
-  displayName: "Login to Docker Hub"
-  dependsOn: BuildImage
-  jobs:
+    # ---------------------------------------------------------
+    # Job 3: Login to Docker Hub (runs after BuildJob)
+    # ---------------------------------------------------------
     - job: LoginJob
-      displayName: "Login Job"
-      pool:
-        vmImage: "ubuntu-latest"
+      displayName: "Login to Docker Hub"
+      dependsOn: BuildJob
+      variables:
+        dockerHubUser: $(DOCKERHUB_USERNAME)
+        dockerHubToken: $(DOCKERHUB_TOKEN)
       steps:
         - script: |
-            echo "Logging in to Docker Hub..."
+            echo "Logging into Docker Hub..."
             echo $(dockerHubToken) | docker login -u $(dockerHubUser) --password-stdin
           displayName: "Docker Hub Login"
-      # Bind variables from Azure Pipeline Library/Variables
+
+    # ---------------------------------------------------------
+    # Job 4: Push Docker Image (runs after LoginJob)
+    # ---------------------------------------------------------
+    - job: PushJob
+      displayName: "Push Docker Image to Docker Hub"
+      dependsOn: LoginJob
       variables:
-        dockerHubUser: $(DOCKERHUB_USERNAME)    # Stored as variable in Azure DevOps
-        dockerHubToken: $(DOCKERHUB_TOKEN)      # PAT stored as secret variable
+        imageName: "myapp"
+        tag: "$(Build.BuildId)"
+        dockerHubRepo: "mydockerhubuser/myapp"
+      steps:
+        - script: |
+            echo "Tagging image..."
+            docker tag $(imageName):$(tag) $(dockerHubRepo):$(tag)
+
+            echo "Pushing image..."
+            docker push $(dockerHubRepo):$(tag)
+          displayName: "Docker Push"
