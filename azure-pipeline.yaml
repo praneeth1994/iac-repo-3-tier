@@ -1,0 +1,54 @@
+trigger:
+  branches:
+    include:
+      - main
+      - feature/*
+
+stages:
+
+- stage: Clone
+  displayName: "Clone Source Code"
+  jobs:
+    - job: CloneJob
+      displayName: "Checkout Repo"
+      pool:
+        vmImage: "ubuntu-latest"
+      steps:
+        - checkout: self
+          clean: true
+- stage: BuildImage
+  displayName: "Build Docker Image"
+  dependsOn: Clone
+  jobs:
+    - job: BuildJob
+      displayName: "Build Docker Image"
+      pool:
+        vmImage: "ubuntu-latest"
+      variables:
+        imageName: "myapp"                 # Change to your app name
+        tag: "$(Build.BuildId)"            # Auto tag by build ID
+      steps:
+        - checkout: self
+
+        - script: |
+            echo "Building Docker Image..."
+            docker build -t $(imageName):$(tag) .
+          displayName: "Docker Build"
+
+- stage: LoginDockerHub
+  displayName: "Login to Docker Hub"
+  dependsOn: BuildImage
+  jobs:
+    - job: LoginJob
+      displayName: "Login Job"
+      pool:
+        vmImage: "ubuntu-latest"
+      steps:
+        - script: |
+            echo "Logging in to Docker Hub..."
+            echo $(dockerHubToken) | docker login -u $(dockerHubUser) --password-stdin
+          displayName: "Docker Hub Login"
+      # Bind variables from Azure Pipeline Library/Variables
+      variables:
+        dockerHubUser: $(DOCKERHUB_USERNAME)    # Stored as variable in Azure DevOps
+        dockerHubToken: $(DOCKERHUB_TOKEN)      # PAT stored as secret variable
